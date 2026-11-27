@@ -64,3 +64,12 @@ implementations, CLI output, and exit codes.
 
 A run that resolves and prints the unlist plan without sending any unlist
 request; exits non-zero when any requested version is not on the server.
+
+## Failure type
+
+The tool-owned closed word naming why one version's unlist attempt failed,
+the analogue of a deprecation reason. Drawn from a vocabulary NuVersions
+defines: `auth-failed`, `server-error`, `unavailable`, `rate-limited`,
+`unknown`; unclassifiable causes report `unknown`. A verbatim detail may
+accompany the type; the type itself is never a server word and never a status
+word.
