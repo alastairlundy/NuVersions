@@ -30,8 +30,6 @@ namespace NuVersionsLib.Tests;
 /// </summary>
 public class PackageDeprecationServiceTests
 {
-    private const string ApiKey = "unit-test-api-key";
-
     [Test]
     public async Task OneReasonFixture_MapsToDeprecatedWithThatVerbatimReason()
     {
@@ -109,7 +107,7 @@ public class PackageDeprecationServiceTests
         try
         {
             await service.CheckPackageVersionsDeprecationAsync(
-                server.ServiceIndexUrl, ApiKey, packageId, [V("1.0.0")], CancellationToken.None);
+                server.ServiceIndexUrl, packageId, [V("1.0.0")], CancellationToken.None);
 
             throw new InvalidOperationException(
                 "The deprecation read unexpectedly succeeded against a failing feed.");
@@ -193,7 +191,7 @@ public class PackageDeprecationServiceTests
         PackageDeprecationService service = new();
 
         return await service.CheckPackageVersionsDeprecationAsync(
-            server.ServiceIndexUrl, ApiKey, packageId, versions, CancellationToken.None);
+            server.ServiceIndexUrl, packageId, versions, CancellationToken.None);
     }
 
     private static async Task<PackageDeprecationInfo?> FetchSingleAsync(

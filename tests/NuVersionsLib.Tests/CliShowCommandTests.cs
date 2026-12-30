@@ -439,7 +439,7 @@ public class CliShowCommandTests
 internal sealed class FailingDeprecationService : IPackageDeprecationService
 {
     public Task<IDictionary<NuGetVersion, PackageDeprecationInfo?>> CheckPackageVersionsDeprecationAsync(
-        string nugetApiUrl, string nugetApiKey, string packageId, IList<NuGetVersion> packageVersions,
+        string nugetApiUrl, string packageId, IList<NuGetVersion> packageVersions,
         CancellationToken cancellationToken)
         => throw new InvalidOperationException("Simulated deprecation read failure.");
 }

@@ -161,7 +161,7 @@ public class ShowCommand
         }
 
         return await _packageDeprecationService.CheckPackageVersionsDeprecationAsync(
-            options.ServerUrl, "show", options.PackageId,
+            options.ServerUrl, options.PackageId,
             [.. versions.Select(static version => version.PackageVersion)],
             cancellationToken).ConfigureAwait(true);
     }
