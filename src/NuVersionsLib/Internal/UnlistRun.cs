@@ -79,7 +79,7 @@ internal static class UnlistRun
             throw new ArgumentException(string.Format(Resources.Exceptions_Package_NotFoundOnServer, packageId, nugetApiUrl), nameof(packageId));
 
         IDictionary<NuGetVersion, PackageVersionListingInfo> listingInfo =
-            await packageVersionService.CheckPackageVersionsListedAsync(nugetApiUrl, nugetApiKey, packageId,
+            await packageVersionService.CheckPackageVersionsListedAsync(nugetApiUrl, packageId,
                 true, versions, cancellationToken).ConfigureAwait(false);
 
         UnlistPlan plan = UnlistPlanning.Partition(versions, listingInfo);
@@ -141,8 +141,13 @@ internal static class UnlistRun
         IPackageAvailabilityDetector packageAvailabilityDetector,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        NuGetVersion[] versionsToUnlist = await packageVersionService.GetPrereleasePackageVersionsAsync
-            (nugetApiUrl, nugetApiKey, packageId, cancellationToken).ConfigureAwait(false);
+        List<NuGetVersion> versionsToUnlist = [];
+
+        await foreach (NuGetVersion version in packageVersionService.EnumeratePrereleasePackageVersionsAsync(
+            nugetApiUrl, packageId, cancellationToken).ConfigureAwait(false))
+        {
+            versionsToUnlist.Add(version);
+        }
 
         IAsyncEnumerable<PackageVersionOutcome> results = ExecuteAsync(nugetApiUrl, nugetApiKey, packageId,
             versionsToUnlist, dispatchUnlist, packageVersionService, packageAvailabilityDetector, cancellationToken);

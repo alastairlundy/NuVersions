@@ -424,31 +424,17 @@ public class CliIntegrationExitCodeTests
 internal sealed class InterruptedVersionService : IPackageVersionService
 {
     public Task<IDictionary<NuGetVersion, PackageVersionListingInfo>> CheckPackageVersionsListedAsync(
-        string nugetApiUrl, string nugetApiKey, string packageId, bool includePreReleaseVersions,
+        string nugetApiUrl, string packageId, bool includePreReleaseVersions,
         IList<NuGetVersion> packageVersions, CancellationToken cancellationToken)
         => throw new OperationCanceledException("Simulated Ctrl-C during the listing read.");
 
-    public Task<NuGetVersion[]> GetPrereleasePackageVersionsAsync(string nugetApiUrl, string nugetApiKey,
+    public IAsyncEnumerable<NuGetVersion> EnumeratePrereleasePackageVersionsAsync(string nugetApiUrl,
         string packageId,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException("InterruptedVersionService only scripts the listing read.");
 
-    public IAsyncEnumerable<NuGetVersion> EnumeratePrereleasePackageVersionsAsync(string nugetApiUrl,
-        string nugetApiKey, string packageId,
-        CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("InterruptedVersionService only scripts the listing read.");
-
     public IAsyncEnumerable<PackageVersionListingInfo> EnumerateAllPackageVersionsAsync(
-        string nugetApiUrl, string nugetApiKey, string packageId,
-        CancellationToken cancellationToken)
-        => throw new NotSupportedException("InterruptedVersionService only scripts the listing read.");
-
-    public Task<NuGetVersion[]> GetAllPackageVersionsAsync(string nugetApiUrl, string nugetApiKey,
-        string packageId, CancellationToken cancellationToken)
-        => throw new NotSupportedException("InterruptedVersionService only scripts the listing read.");
-
-    public Task<bool> IsPackageVersionUnlistedAsync(string nugetApiUrl, string nugetApiKey,
-        string packageId, bool includePreReleaseVersions, NuGetVersion packageVersion,
+        string nugetApiUrl, string packageId,
         CancellationToken cancellationToken)
         => throw new NotSupportedException("InterruptedVersionService only scripts the listing read.");
 }
