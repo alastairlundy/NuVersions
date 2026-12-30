@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using NuGet.Packaging.Core;
+using NuVersionsLib.Internal;
 
 namespace NuVersionsLib;
 
@@ -37,110 +37,37 @@ public class PackageVersionService : IPackageVersionService
     /// count as prerelease (see <see cref="IsTargetPrereleaseVersion"/>).
     /// </summary>
     /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
     /// <param name="packageId">The identifier of the package to retrieve versions for.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
     /// <returns>An asynchronous sequence of prerelease <see cref="NuGetVersion"/> objects.</returns>
     public async IAsyncEnumerable<NuGetVersion> EnumeratePrereleasePackageVersionsAsync(string nugetApiUrl,
-        string nugetApiKey, string packageId,
+        string packageId,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(nugetApiUrl);
-        ArgumentException.ThrowIfNullOrEmpty(nugetApiKey);
         ArgumentException.ThrowIfNullOrEmpty(packageId);
 
-        SourceRepository repoInfo = GetRepoInfo(nugetApiUrl);
+        IReadOnlyList<NuGetVersion> versions = await PackageMetadataReader.GetPackageVersionsAsync(
+            nugetApiUrl, packageId, cancellationToken).ConfigureAwait(false);
 
-        using SourceCacheContext cacheContext = new SourceCacheContext();
-
-        FindPackageByIdResource? resource =
-            await repoInfo.GetResourceAsync<FindPackageByIdResource>(cancellationToken).ConfigureAwait(false);
-
-        if (resource is null)
-            throw new InvalidOperationException($"Package metadata resource is not available for this source: {nugetApiUrl}");
-
-        IEnumerable<NuGetVersion>? allPackageVersions;
-
-        try
-        {
-            allPackageVersions = await resource.GetAllVersionsAsync(packageId, cacheContext, NullLogger.Instance,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException e)
-        {
-            throw WrapContext(packageId, nugetApiUrl, e);
-        }
-
-        if (allPackageVersions is null)
-        {
-            yield break;
-        }
-
-        foreach (NuGetVersion version in allPackageVersions.Where(IsTargetPrereleaseVersion))
+        foreach (NuGetVersion version in versions.Where(IsTargetPrereleaseVersion))
         {
             yield return version;
         }
     }
 
     /// <summary>
-    /// Retrieves an array of prerelease package versions from a NuGet repository.
-    /// </summary>
-    /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
-    /// <param name="packageId">The identifier of the package to retrieve versions for.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-    /// <returns>An array of prerelease <see cref="NuGetVersion"/> objects.</returns>
-    public async Task<NuGetVersion[]> GetPrereleasePackageVersionsAsync(string nugetApiUrl, string nugetApiKey,
-        string packageId,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(nugetApiUrl);
-        ArgumentException.ThrowIfNullOrEmpty(nugetApiKey);
-        ArgumentException.ThrowIfNullOrEmpty(packageId);
-
-        SourceRepository repoInfo = GetRepoInfo(nugetApiUrl);
-
-        using SourceCacheContext cacheContext = new SourceCacheContext();
-
-        FindPackageByIdResource? resource =
-            await repoInfo.GetResourceAsync<FindPackageByIdResource>(cancellationToken).ConfigureAwait(false);
-
-        if (resource is null)
-            throw new InvalidOperationException($"Package metadata resource is not available for this source: {nugetApiUrl}");
-
-        IEnumerable<NuGetVersion>? allPackageVersions;
-
-        try
-        {
-            allPackageVersions = await resource.GetAllVersionsAsync(packageId, cacheContext, NullLogger.Instance,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException e)
-        {
-            throw WrapContext(packageId, nugetApiUrl, e);
-        }
-
-        if (allPackageVersions is null)
-            return [];
-
-        return allPackageVersions.Where(IsTargetPrereleaseVersion)
-            .ToArray();
-    }
-
-    /// <summary>
     /// Enumerates all package versions from a NuGet repository, including listed and unlisted versions.
     /// </summary>
     /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
     /// <param name="packageId">The identifier of the package to retrieve versions for.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
     /// <returns>An asynchronous sequence of <see cref="PackageVersionListingInfo"/> objects with version and listing status.</returns>
     public async IAsyncEnumerable<PackageVersionListingInfo> EnumerateAllPackageVersionsAsync(string nugetApiUrl,
-        string nugetApiKey, string packageId,
+        string packageId,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(nugetApiUrl);
-        ArgumentException.ThrowIfNullOrEmpty(nugetApiKey);
         ArgumentException.ThrowIfNullOrEmpty(packageId);
 
         bool packageExists = await _packageAvailabilityDetector.CheckPackageExistsAsync(nugetApiUrl, packageId, cancellationToken).ConfigureAwait(false);
@@ -148,90 +75,19 @@ public class PackageVersionService : IPackageVersionService
         if (!packageExists)
             throw new ArgumentException(string.Format(Resources.Exceptions_PackageIds_PackagesDoesntExist, packageId), nameof(packageId));
 
-        List<(NuGetVersion Version, bool IsListed)> metadata = await FetchPackageMetadataAsync(nugetApiUrl, packageId, includePreReleaseVersions: true, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<IPackageSearchMetadata> metadata = await PackageMetadataReader.GetPackageMetadataAsync(
+            nugetApiUrl, packageId, includePreReleaseVersions: true, PackageMetadataReadKind.Listing,
+            cancellationToken).ConfigureAwait(false);
 
-        foreach ((NuGetVersion version, bool isListed) in metadata)
+        foreach (IPackageSearchMetadata record in metadata)
         {
             yield return new PackageVersionListingInfo
             {
-                IsListed = isListed,
-                PackageVersion = version,
+                IsListed = record.IsListed,
+                PackageVersion = record.Identity.Version,
                 PackageVersionExists = true
             };
         }
-    }
-
-    /// <summary>
-    /// Retrieves all available versions of a NuGet package from a specified repository. Unlisted versions are included.
-    /// </summary>
-    /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
-    /// <param name="packageId">The identifier of the package to retrieve versions for.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-    /// <returns>An array of NuGet version strings matching the specified criteria.</returns>
-    public async Task<NuGetVersion[]> GetAllPackageVersionsAsync(string nugetApiUrl, string nugetApiKey,
-        string packageId, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(nugetApiUrl);
-        ArgumentException.ThrowIfNullOrEmpty(nugetApiKey);
-        ArgumentException.ThrowIfNullOrEmpty(packageId);
-
-        bool packageExists = await _packageAvailabilityDetector.CheckPackageExistsAsync(nugetApiUrl, packageId, cancellationToken).ConfigureAwait(false);
-
-        if (!packageExists)
-            throw new ArgumentException(string.Format(Resources.Exceptions_Package_NotFoundOnServer, packageId),
-                nameof(packageId));
-
-        List<(NuGetVersion Version, bool IsListed)> metadata = await FetchPackageMetadataAsync(nugetApiUrl, packageId, includePreReleaseVersions: true, cancellationToken).ConfigureAwait(false);
-
-        return metadata.Select(m => m.Version).ToArray();
-    }
-
-    /// <summary>
-    /// Determines whether a specific package version has been unlisted from the NuGet repository.
-    /// </summary>
-    /// <remarks>This method queries the package metadata directly. If the version is not found, it returns false.</remarks>
-    /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
-    /// <param name="packageId">The identifier of the package to check for unlisting status.</param>
-    /// <param name="includePreReleaseVersions">Whether to include pre-release versions in the search results.</param>
-    /// <param name="packageVersion">The specific version of the package to verify against.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-    /// <returns>Whether the version is unlisted.</returns>
-    public async Task<bool> IsPackageVersionUnlistedAsync(string nugetApiUrl, string nugetApiKey, string packageId,
-        bool includePreReleaseVersions, NuGetVersion packageVersion, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(packageId);
-        ArgumentException.ThrowIfNullOrEmpty(nugetApiUrl);
-        ArgumentException.ThrowIfNullOrEmpty(nugetApiKey);
-
-        SourceRepository repoInfo = GetRepoInfo(nugetApiUrl);
-
-        using SourceCacheContext cacheContext = new SourceCacheContext();
-
-        PackageMetadataResource? metadataResource =
-            await repoInfo.GetResourceAsync<PackageMetadataResource>(cancellationToken).ConfigureAwait(false);
-
-        if (metadataResource is null)
-            throw new InvalidOperationException($"Package metadata resource is not available for this source: {nugetApiUrl}");
-
-        PackageIdentity identity = new(packageId, packageVersion);
-
-        IPackageSearchMetadata? result;
-
-        try
-        {
-            result = await metadataResource.GetMetadataAsync(identity, cacheContext, NullLogger.Instance, cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException e)
-        {
-            throw WrapContext(packageId, nugetApiUrl, e);
-        }
-
-        if (result is null)
-            return false;
-
-        return !result.IsListed;
     }
 
     /// <summary>
@@ -243,29 +99,28 @@ public class PackageVersionService : IPackageVersionService
     /// absent from the repository apart from one that is present but unlisted.
     /// </remarks>
     /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
     /// <param name="packageId">The identifier of the package to check.</param>
     /// <param name="includePreReleaseVersions">Whether to include pre-release versions in the search results.</param>
     /// <param name="packageVersions">The specific versions of the package to verify against.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
     /// <returns>A dictionary mapping each requested version to its listing state.</returns>
-    public async Task<IDictionary<NuGetVersion, PackageVersionListingInfo>> CheckPackageVersionsListedAsync(string nugetApiUrl,
-        string nugetApiKey, string packageId,
+    public async Task<IDictionary<NuGetVersion, PackageVersionListingInfo>> CheckPackageVersionsListedAsync(
+        string nugetApiUrl, string packageId,
         bool includePreReleaseVersions,
         IList<NuGetVersion> packageVersions, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(packageId);
         ArgumentException.ThrowIfNullOrEmpty(nugetApiUrl);
-        ArgumentException.ThrowIfNullOrEmpty(nugetApiKey);
         ArgumentNullException.ThrowIfNull(packageVersions);
 
-        List<(NuGetVersion Version, bool IsListed)> metadata =
-            await FetchPackageMetadataAsync(nugetApiUrl, packageId, includePreReleaseVersions, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<IPackageSearchMetadata> metadata = await PackageMetadataReader.GetPackageMetadataAsync(
+            nugetApiUrl, packageId, includePreReleaseVersions, PackageMetadataReadKind.Listing,
+            cancellationToken).ConfigureAwait(false);
 
         Dictionary<NuGetVersion, PackageVersionListingInfo> metadataLookup = metadata
             .Select(m => new PackageVersionListingInfo
             {
-                PackageVersion = m.Version,
+                PackageVersion = m.Identity.Version,
                 IsListed = m.IsListed,
                 PackageVersionExists = true
             })
@@ -289,59 +144,6 @@ public class PackageVersionService : IPackageVersionService
         }
 
         return output;
-    }
-
-    private SourceRepository GetRepoInfo(string nugetApiUrl) => Repository.Factory.GetCoreV3(nugetApiUrl);
-
-    /// <summary>
-    /// Wraps a bare <see cref="HttpRequestException"/> from a metadata read into the recognized
-    /// failure family with the package and server named: the exception message alone carries only
-    /// the HTTP status, but the CLI's one-line diagnostic (the printed <see cref="Exception.Message"/>)
-    /// has no other context. The wrapped <see cref="FatalProtocolException"/> (the concrete
-    /// <see cref="NuGetProtocolException"/> subclass) keeps the existing exit-code mapping and the
-    /// inner exception for debugging.
-    /// </summary>
-    private static FatalProtocolException WrapContext(string packageId, string nugetApiUrl, HttpRequestException e) =>
-        new(string.Format(Resources.Exceptions_NuGet_PackageMetadata_ReadFailed, packageId, nugetApiUrl, e.Message), e);
-
-    // No API key is threaded in here: the repository is built without credentials, so no key could
-    // reach the server, and the read endpoints nuget.org exposes need no authentication. The public
-    // methods still take a non-empty key so the read and write paths share one shape; this private
-    // helper has no use for it. Making the key meaningful on reads — for private feeds that require
-    // authentication — is tracked in TODO.md.
-    private async Task<List<(NuGetVersion Version, bool IsListed)>> FetchPackageMetadataAsync(string nugetApiUrl,
-        string packageId, bool includePreReleaseVersions, CancellationToken cancellationToken)
-    {
-        SourceRepository repoInfo = GetRepoInfo(nugetApiUrl);
-
-        using SourceCacheContext cacheContext = new SourceCacheContext();
-
-        PackageMetadataResource? metadataResource =
-            await repoInfo.GetResourceAsync<PackageMetadataResource>(cancellationToken)
-                .ConfigureAwait(false);
-
-        if (metadataResource is null)
-            throw new InvalidOperationException($"Package metadata resource is not available for this source: {nugetApiUrl}");
-
-        IEnumerable<IPackageSearchMetadata> results;
-
-        try
-        {
-            results = await metadataResource.GetMetadataAsync(packageId, includePrerelease: includePreReleaseVersions, includeUnlisted: true,
-                cacheContext, NullLogger.Instance, cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException e)
-        {
-            throw WrapContext(packageId, nugetApiUrl, e);
-        }
-
-        List<(NuGetVersion Version, bool IsListed)> metadata =
-        [
-            .. results
-                .Select(r => (r.Identity.Version, r.IsListed)),
-        ];
-
-        return metadata;
     }
 
     /// <summary>

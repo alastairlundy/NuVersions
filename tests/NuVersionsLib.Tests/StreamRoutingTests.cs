@@ -187,31 +187,18 @@ internal sealed class ScriptedVersionService(
     IDictionary<NuGetVersion, PackageVersionListingInfo> listingInfo) : IPackageVersionService
 {
     public Task<IDictionary<NuGetVersion, PackageVersionListingInfo>> CheckPackageVersionsListedAsync(
-        string nugetApiUrl, string nugetApiKey, string packageId, bool includePreReleaseVersions,
+        string nugetApiUrl, string packageId, bool includePreReleaseVersions,
         IList<NuGetVersion> packageVersions, CancellationToken cancellationToken)
         => Task.FromResult(listingInfo);
 
-    public Task<NuGetVersion[]> GetPrereleasePackageVersionsAsync(string nugetApiUrl, string nugetApiKey,
-        string packageId,
-        CancellationToken cancellationToken = default)
-        => Task.FromResult(Array.Empty<NuGetVersion>());
-
     public IAsyncEnumerable<NuGetVersion> EnumeratePrereleasePackageVersionsAsync(string nugetApiUrl,
-        string nugetApiKey, string packageId,
+        string packageId,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException("ScriptedVersionService does not script enumeration.");
 
     public IAsyncEnumerable<PackageVersionListingInfo> EnumerateAllPackageVersionsAsync(string nugetApiUrl,
-        string nugetApiKey, string packageId, CancellationToken cancellationToken)
-        => throw new NotSupportedException("ScriptedVersionService does not script enumeration.");
-
-    public Task<NuGetVersion[]> GetAllPackageVersionsAsync(string nugetApiUrl, string nugetApiKey,
         string packageId, CancellationToken cancellationToken)
         => throw new NotSupportedException("ScriptedVersionService does not script enumeration.");
-
-    public Task<bool> IsPackageVersionUnlistedAsync(string nugetApiUrl, string nugetApiKey, string packageId,
-        bool includePreReleaseVersions, NuGetVersion packageVersion, CancellationToken cancellationToken)
-        => throw new NotSupportedException("ScriptedVersionService does not script unlisting checks.");
 }
 
 /// <summary>

@@ -16,42 +16,32 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using NuVersionsLib.Internal;
+
 namespace NuVersionsLib.Detectors;
 
 /// <summary>
-///
+/// Checks whether a package exists on a NuGet repository.
 /// </summary>
 public class PackageAvailabilityDetector : IPackageAvailabilityDetector
 {
     /// <summary>
-    ///
+    /// Reports whether the repository serves any version of the specified package.
     /// </summary>
-    /// <param name="nugetApiUrl"></param>
-    /// <param name="packageId"></param>
-    /// <param name="cancellationToken"></param>
-    /// <returns></returns>
-    /// <exception cref="InvalidOperationException"></exception>
+    /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
+    /// <param name="packageId">The identifier of the package to check.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+    /// <returns><see langword="true"/> when the package exists on the repository; otherwise, <see langword="false"/>.</returns>
     public async Task<bool> CheckPackageExistsAsync(string nugetApiUrl, string packageId, CancellationToken cancellationToken)
     {
-        SourceRepository repository = Repository.Factory.GetCoreV3(nugetApiUrl);
-
         try
         {
-            using SourceCacheContext cacheContext = new SourceCacheContext();
+            IReadOnlyList<NuGetVersion> versions = await PackageMetadataReader.GetPackageVersionsAsync(
+                nugetApiUrl, packageId, cancellationToken).ConfigureAwait(false);
 
-            FindPackageByIdResource? searchResource =
-                await repository.GetResourceAsync<FindPackageByIdResource>(cancellationToken).ConfigureAwait(false);
-
-            if (searchResource is null)
-                throw new InvalidOperationException(string.Format(Resources.Exceptions_NuGet_FindResources_FindByPackageId_Unavailable, nugetApiUrl));
-
-            IEnumerable<NuGetVersion>? packageVersions = await searchResource.GetAllVersionsAsync(packageId,
-                cacheContext,
-                NullLogger.Instance, cancellationToken).ConfigureAwait(false);
-
-            return packageVersions is not null && packageVersions.Any();
+            return versions.Count > 0;
         }
-        catch(ArgumentException)
+        catch (ArgumentException)
         {
             return false;
         }

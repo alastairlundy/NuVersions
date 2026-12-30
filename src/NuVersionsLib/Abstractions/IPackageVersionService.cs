@@ -19,7 +19,7 @@
 namespace NuVersionsLib.Abstractions;
 
 /// <summary>
-/// Provides methods for retrieving and managing NuGet package versions.
+/// Provides methods for retrieving NuGet package versions and their listing states.
 /// </summary>
 public interface IPackageVersionService
 {
@@ -29,61 +29,23 @@ public interface IPackageVersionService
     /// <c>PackageVersionService.IsTargetPrereleaseVersion</c>).
     /// </summary>
     /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
     /// <param name="packageId">The identifier of the package to retrieve versions for.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
     /// <returns>An asynchronous sequence of prerelease <see cref="NuGetVersion"/> objects.</returns>
-    IAsyncEnumerable<NuGetVersion> EnumeratePrereleasePackageVersionsAsync(string nugetApiUrl, string nugetApiKey,
+    IAsyncEnumerable<NuGetVersion> EnumeratePrereleasePackageVersionsAsync(string nugetApiUrl,
         string packageId,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Retrieves an array of prerelease package versions from a NuGet repository.
-    /// </summary>
-    /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
-    /// <param name="packageId">The identifier of the package to retrieve versions for.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-    /// <returns>An array of prerelease <see cref="NuGetVersion"/> objects.</returns>
-    Task<NuGetVersion[]> GetPrereleasePackageVersionsAsync(string nugetApiUrl, string nugetApiKey, string packageId,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Enumerates all package versions from a NuGet repository, including listed and unlisted versions.
     /// </summary>
     /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
     /// <param name="packageId">The identifier of the package to retrieve versions for.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
     /// <returns>An asynchronous sequence of <see cref="PackageVersionListingInfo"/> objects with version and listing status.</returns>
-    IAsyncEnumerable<PackageVersionListingInfo> EnumerateAllPackageVersionsAsync(string nugetApiUrl, string nugetApiKey,
+    IAsyncEnumerable<PackageVersionListingInfo> EnumerateAllPackageVersionsAsync(string nugetApiUrl,
         string packageId,
         CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Retrieves all available versions of a NuGet package from the specified repository. Unlisted versions are included.
-    /// </summary>
-    /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
-    /// <param name="packageId">The identifier of the package to retrieve versions for.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-    /// <returns>An array of <see cref="NuGetVersion"/> objects matching the specified criteria.</returns>
-    Task<NuGetVersion[]> GetAllPackageVersionsAsync(string nugetApiUrl, string nugetApiKey,
-        string packageId, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Determines whether a specific package version has been unlisted from the NuGet repository.
-    /// </summary>
-    /// <remarks>This method queries the package metadata directly. If the version is not found, it returns false.</remarks>
-    /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
-    /// <param name="packageId">The identifier of the package to check for unlisting status.</param>
-    /// <param name="includePreReleaseVersions">Whether to include pre-release versions in the search results.</param>
-    /// <param name="packageVersion">The specific version of the package to verify against.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-    /// <returns>Whether the version is unlisted.</returns>
-    Task<bool> IsPackageVersionUnlistedAsync(string nugetApiUrl, string nugetApiKey, string packageId, bool includePreReleaseVersions,
-        NuGetVersion packageVersion, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reports the listing state of each of the specified package versions on the repository.
@@ -94,13 +56,12 @@ public interface IPackageVersionService
     /// absent from the repository apart from one that is present but unlisted.
     /// </remarks>
     /// <param name="nugetApiUrl">The URL of the NuGet API.</param>
-    /// <param name="nugetApiKey">The API key for authentication against the NuGet API.</param>
     /// <param name="packageId">The identifier of the package to check.</param>
     /// <param name="includePreReleaseVersions">Whether to include pre-release versions in the search results.</param>
     /// <param name="packageVersions">The specific versions of the package to verify against.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
     /// <returns>A dictionary mapping each requested version to its listing state.</returns>
-    Task<IDictionary<NuGetVersion, PackageVersionListingInfo>> CheckPackageVersionsListedAsync(string nugetApiUrl,
-        string nugetApiKey, string packageId, bool includePreReleaseVersions, IList<NuGetVersion> packageVersions,
-        CancellationToken cancellationToken);
+    Task<IDictionary<NuGetVersion, PackageVersionListingInfo>> CheckPackageVersionsListedAsync(
+        string nugetApiUrl, string packageId, bool includePreReleaseVersions,
+        IList<NuGetVersion> packageVersions, CancellationToken cancellationToken);
 }

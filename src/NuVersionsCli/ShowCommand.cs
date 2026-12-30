@@ -120,7 +120,7 @@ public class ShowCommand
             List<PackageVersionListingInfo> versions = [];
 
             await foreach (PackageVersionListingInfo info in _packageVersionService.EnumerateAllPackageVersionsAsync(
-                               options.ServerUrl, "show", options.PackageId, cancellationSource.Token).ConfigureAwait(true))
+                               options.ServerUrl, options.PackageId, cancellationSource.Token).ConfigureAwait(true))
             {
                 versions.Add(info);
             }
@@ -161,7 +161,7 @@ public class ShowCommand
         }
 
         return await _packageDeprecationService.CheckPackageVersionsDeprecationAsync(
-            options.ServerUrl, "show", options.PackageId,
+            options.ServerUrl, options.PackageId,
             [.. versions.Select(static version => version.PackageVersion)],
             cancellationToken).ConfigureAwait(true);
     }

@@ -34,7 +34,6 @@ string packageId = "Your.Package.Id";
 // Every version of the package, with whether each is listed or already unlisted.
 await foreach (PackageVersionListingInfo info in versionService.EnumerateAllPackageVersionsAsync(
     nugetApiUrl,
-    string.Empty, // API key not required for public GET requests
     packageId,
     CancellationToken.None))
 {

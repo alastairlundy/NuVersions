@@ -281,10 +281,6 @@ public class UnlistCommand
     /// </summary>
     private async Task<int> RunDryRunAsync(UnlistOptions options, CancellationToken cancellationToken)
     {
-        // Network reads still happen. The read paths require a non-empty API key string but
-        // never send it, so a keyless dry-run passes a placeholder; no key is ever written to a stream.
-        string readApiKey = options.ApiKey ?? "dry-run";
-
         bool packageExists = await _packageAvailabilityDetector.CheckPackageExistsAsync(options.ServerUrl,
             options.PackageId, cancellationToken).ConfigureAwait(true);
 
@@ -297,12 +293,11 @@ public class UnlistCommand
         }
 
         IList<NuGetVersion> requestedVersions = options.UnlistAllVersions
-            ? await _packageVersionService.GetPrereleasePackageVersionsAsync(options.ServerUrl, readApiKey,
-                options.PackageId, cancellationToken).ConfigureAwait(true)
+            ? await ReadPrereleaseVersionsAsync(options, cancellationToken).ConfigureAwait(true)
             : ParseVersions([.. options.Versions], options.UseStrictParsing);
 
         IDictionary<NuGetVersion, PackageVersionListingInfo> listingInfo =
-            await _packageVersionService.CheckPackageVersionsListedAsync(options.ServerUrl, readApiKey,
+            await _packageVersionService.CheckPackageVersionsListedAsync(options.ServerUrl,
                 options.PackageId, includePreReleaseVersions: true, requestedVersions, cancellationToken).ConfigureAwait(true);
 
         List<DryRunPlanLine> plan = [];
@@ -335,6 +330,23 @@ public class UnlistCommand
 
         return plan.Exists(line => line.Bucket == DryRunBucket.NotOnServer) ?
             ExitCodeHelpers.ExitFailure : ExitCodeHelpers.ExitSuccess;
+    }
+
+    /// <summary>
+    /// Collects every prerelease version the package service enumerates for the package.
+    /// </summary>
+    private async Task<List<NuGetVersion>> ReadPrereleaseVersionsAsync(UnlistOptions options,
+        CancellationToken cancellationToken)
+    {
+        List<NuGetVersion> versions = [];
+
+        await foreach (NuGetVersion version in _packageVersionService.EnumeratePrereleasePackageVersionsAsync(
+            options.ServerUrl, options.PackageId, cancellationToken).ConfigureAwait(true))
+        {
+            versions.Add(version);
+        }
+
+        return versions;
     }
 
     private static DryRunBucket GetDryRunBucket(IDictionary<NuGetVersion, PackageVersionListingInfo> listingInfo, NuGetVersion version)
