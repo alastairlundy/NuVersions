@@ -21,12 +21,17 @@ NuVersions (formerly prerelease-delist) is a .NET 10 CLI and library for showing
 ## Layout
 
 - `src/NuVersionsLib` (LGPL): all NuGet-server logic. Not published to NuGet.
-  - `UnlistRun` (`Internal/`) holds the shared run body: validation, existence/listed checks,
-    bucket partition, fail-fast rate-limit loop. The two transports supply only a per-version
-    delegate: `PackageUnlistService` (HTTP DELETE flow) and `NetSdkPackageUnlistService`
-    (runs `dotnet nuget delete` via CliInvoke), chosen by the CLI's `--backend http|sdk`.
+  - `PackageUnlistPlanner` owns existence checks, version selection, listed-state reads, and
+    bucket partitioning. `UnlistRun` (`Internal/`) owns validation, outcome yields, dispatch,
+    and the fail-fast rate-limit loop.
+  - Both unlisting adapters take `IPackageUnlistPlanner` plus their transport collaborator:
+    `HttpPackageUnlistService` (HTTP DELETE flow, `IHttpClientFactory`) and
+    `NetSdkPackageUnlistService` (`dotnet nuget delete` via CliInvoke, `IProcessInvoker`). The
+    CLI's `--backend http|sdk` option chooses between them.
 - `src/NuVersionsCli` (GPL): DotMake CLI (`Program.cs` composition root, `RootCommand.cs`,
   `ShowCommand.cs`, `UnlistCommand.cs`), `<PackAsTool>`, `ToolCommandName nuversions`.
+  - `UnlistCommand` routes dry runs through `IPackageUnlistPlanner` and renders the returned
+    plan entries with `DryRunRenderHelpers`.
 - User-facing strings live in resx localization files, not hardcoded: Lib
   `Internal/Localizations/Resources.resx`, CLI `Localizations/Resources.resx`, each with a
   `Resources.Designer.cs`.

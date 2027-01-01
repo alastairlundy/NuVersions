@@ -27,8 +27,8 @@ namespace NuVersionsLib;
 /// <remarks>
 /// <para>
 /// The publish URL is resolved per call via the service index, so a single instance may serve
-/// multiple sources. Every shared run rule (argument validation, package-existence check,
-/// listed-state check, partition, bucket yields, fail-fast rate-limit loop) lives once in
+/// multiple sources. The planner owns the package-existence check, listed-state read, and partition;
+/// every shared run rule (argument validation, bucket yields, fail-fast rate-limit loop) lives once in
 /// <see cref="UnlistRun"/>.
 /// </para>
 /// <para>
@@ -42,34 +42,27 @@ public class HttpPackageUnlistService : IPackageUnlistService
 {
     private const string NugetApiKeyHeaderName = "X-NuGet-ApiKey";
 
-    private readonly IPackageVersionService _packageVersionService;
-    private readonly IPackageAvailabilityDetector _packageAvailabilityDetector;
+    private readonly IPackageUnlistPlanner _planner;
     private readonly IHttpClientFactory _clientFactory;
     private readonly TimeSpan _requestTimeout;
 
     /// <summary>
     /// Creates a service that sends unlist requests through the NuGet HTTP publish endpoint.
     /// </summary>
-    /// <param name="packageVersionService">Service used to enumerate and check package versions.</param>
-    /// <param name="packageAvailabilityDetector">Detector used to verify the package exists on the server.</param>
+    /// <param name="planner">Planner used to check the package and partition versions into an unlist plan.</param>
     /// <param name="clientFactory">Factory used to create the <see cref="HttpClient"/> that sends each unlist request.</param>
-    public HttpPackageUnlistService(IPackageVersionService packageVersionService,
-        IPackageAvailabilityDetector packageAvailabilityDetector,
-        IHttpClientFactory clientFactory)
-        : this(packageVersionService, packageAvailabilityDetector, clientFactory, TimeSpan.FromMinutes(2))
+    public HttpPackageUnlistService(IPackageUnlistPlanner planner, IHttpClientFactory clientFactory)
+        : this(planner, clientFactory, TimeSpan.FromMinutes(2))
     {
     }
 
-    internal HttpPackageUnlistService(IPackageVersionService packageVersionService,
-        IPackageAvailabilityDetector packageAvailabilityDetector,
-        IHttpClientFactory clientFactory, TimeSpan requestTimeout)
+    internal HttpPackageUnlistService(IPackageUnlistPlanner planner, IHttpClientFactory clientFactory,
+        TimeSpan requestTimeout)
     {
-        ArgumentNullException.ThrowIfNull(packageVersionService);
-        ArgumentNullException.ThrowIfNull(packageAvailabilityDetector);
+        ArgumentNullException.ThrowIfNull(planner);
         ArgumentNullException.ThrowIfNull(clientFactory);
 
-        _packageVersionService = packageVersionService;
-        _packageAvailabilityDetector = packageAvailabilityDetector;
+        _planner = planner;
         _clientFactory = clientFactory;
         _requestTimeout = requestTimeout;
     }
@@ -88,8 +81,7 @@ public class HttpPackageUnlistService : IPackageUnlistService
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         IAsyncEnumerable<PackageVersionOutcome> results = UnlistRun.ExecuteAsync(nugetApiUrl, nugetApiKey,
-            packageId, UnlistVersionAsync, _packageVersionService,
-            _packageAvailabilityDetector, cancellationToken);
+            packageId, UnlistVersionAsync, _planner, cancellationToken);
 
         await foreach (PackageVersionOutcome outcome in results.ConfigureAwait(false))
         {
@@ -122,8 +114,7 @@ public class HttpPackageUnlistService : IPackageUnlistService
         IList<NuGetVersion> versions, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         IAsyncEnumerable<PackageVersionOutcome> results = UnlistRun.ExecuteAsync(nugetApiUrl, nugetApiKey,
-            packageId, versions, UnlistVersionAsync, _packageVersionService, _packageAvailabilityDetector,
-            cancellationToken);
+            packageId, versions, UnlistVersionAsync, _planner, cancellationToken);
 
         await foreach (PackageVersionOutcome outcome in results.ConfigureAwait(false))
         {

@@ -27,19 +27,18 @@ Cli.Ext.ConfigureServices(services =>
         .AddSingleton<IPackageAvailabilityDetector, PackageAvailabilityDetector>()
         .AddSingleton<IPackageVersionService, PackageVersionService>()
         .AddSingleton<IPackageDeprecationService, PackageDeprecationService>()
-        // Composing services keyed to the exact vocabulary the --backend option accepts; each
-        // resolves its own transport collaborator (the HTTP client factory or the process
-        // invoker), and both in-box backends detect 429 themselves, so the fail-fast state
-        // machine lives inside the services.
+        .AddSingleton<IPackageUnlistPlanner, PackageUnlistPlanner>()
+        // Composing services keyed to the exact vocabulary the --backend option accepts. Each takes
+        // the shared planner and resolves its own transport collaborator (the HTTP client factory
+        // or the process invoker); both backends detect 429 themselves, so the fail-fast state
+        // machine lives inside UnlistRun.
         .AddKeyedSingleton<IPackageUnlistService>("http", static (serviceProvider, _) =>
             new HttpPackageUnlistService(
-                serviceProvider.GetRequiredService<IPackageVersionService>(),
-                serviceProvider.GetRequiredService<IPackageAvailabilityDetector>(),
+                serviceProvider.GetRequiredService<IPackageUnlistPlanner>(),
                 serviceProvider.GetRequiredService<IHttpClientFactory>()))
         .AddKeyedSingleton<IPackageUnlistService>("sdk", static (serviceProvider, _) =>
             new NetSdkPackageUnlistService(
-                serviceProvider.GetRequiredService<IPackageVersionService>(),
-                serviceProvider.GetRequiredService<IPackageAvailabilityDetector>(),
+                serviceProvider.GetRequiredService<IPackageUnlistPlanner>(),
                 serviceProvider.GetRequiredService<IProcessInvoker>()))
         .AddCliInvoke(ServiceLifetime.Singleton);
 

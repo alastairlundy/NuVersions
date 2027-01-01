@@ -40,27 +40,29 @@ internal static class UnlistPlanning
         ArgumentNullException.ThrowIfNull(requestedVersions);
         ArgumentNullException.ThrowIfNull(listingInfoByVersion);
 
-        List<NuGetVersion> toUnlist = [];
-        List<NuGetVersion> alreadyUnlisted = [];
-        List<NuGetVersion> notOnServer = [];
+        List<UnlistPlanEntry> entries = [];
 
         foreach (NuGetVersion version in requestedVersions.Distinct())
         {
+            UnlistBucket bucket;
+
             if (!listingInfoByVersion.TryGetValue(version, out PackageVersionListingInfo? listingInfo)
                 || !listingInfo.PackageVersionExists)
             {
-                notOnServer.Add(version);
+                bucket = UnlistBucket.NotOnServer;
             }
             else if (!listingInfo.IsListed)
             {
-                alreadyUnlisted.Add(version);
+                bucket = UnlistBucket.AlreadyUnlisted;
             }
             else
             {
-                toUnlist.Add(version);
+                bucket = UnlistBucket.ToUnlist;
             }
+
+            entries.Add(new UnlistPlanEntry(version, bucket));
         }
 
-        return new UnlistPlan(toUnlist, alreadyUnlisted, notOnServer);
+        return new UnlistPlan(entries);
     }
 }

@@ -570,17 +570,24 @@ public class PackageUnlistServiceTests
     private static HttpPackageUnlistService CreateHttpService(
         IDictionary<NuGetVersion, PackageVersionListingInfo> listingInfo, bool packageExists,
         IHttpClientFactory clientFactory, TimeSpan? requestTimeout = null)
-        => requestTimeout is { } timeout
-            ? new(new ScriptedVersionService(listingInfo),
-                new FixedAvailabilityDetector(packageExists), clientFactory, timeout)
-            : new(new ScriptedVersionService(listingInfo),
-                new FixedAvailabilityDetector(packageExists), clientFactory);
+    {
+        PackageUnlistPlanner planner = new(new ScriptedVersionService(listingInfo),
+            new FixedAvailabilityDetector(packageExists));
+
+        return requestTimeout is { } timeout
+            ? new(planner, clientFactory, timeout)
+            : new(planner, clientFactory);
+    }
 
     private static NetSdkPackageUnlistService CreateSdkService(
         IDictionary<NuGetVersion, PackageVersionListingInfo> listingInfo, bool packageExists,
         IProcessInvoker processInvoker)
-        => new(new ScriptedVersionService(listingInfo),
-            new FixedAvailabilityDetector(packageExists), processInvoker);
+    {
+        PackageUnlistPlanner planner = new(new ScriptedVersionService(listingInfo),
+            new FixedAvailabilityDetector(packageExists));
+
+        return new(planner, processInvoker);
+    }
 
     private static async Task<List<PackageVersionOutcome>> CollectAsync(
         IPackageUnlistService service, string serverUrl, IList<NuGetVersion> versions,

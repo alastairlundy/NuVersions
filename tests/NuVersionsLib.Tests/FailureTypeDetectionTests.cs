@@ -271,13 +271,14 @@ public class FailureTypeDetectionTests
         FakeScriptedHttpTransportHandler handler = new();
         script(handler);
 
-        HttpPackageUnlistService service = new(
+        PackageUnlistPlanner planner = new(
             new ScriptedVersionService(new Dictionary<NuGetVersion, PackageVersionListingInfo>
             {
                 [version] = Listed(version)
             }),
-            new FixedAvailabilityDetector(packageExists: true),
-            new FakeHttpClientFactory(handler));
+            new FixedAvailabilityDetector(packageExists: true));
+
+        HttpPackageUnlistService service = new(planner, new FakeHttpClientFactory(handler));
 
         List<PackageVersionOutcome> outcomes = [];
 
@@ -307,13 +308,14 @@ public class FailureTypeDetectionTests
         FakeScriptedProcessInvoker invoker = new();
         invoker.Enqueue(MakeResult(1, string.Empty, standardErrorOutput));
 
-        NetSdkPackageUnlistService service = new(
+        PackageUnlistPlanner planner = new(
             new ScriptedVersionService(new Dictionary<NuGetVersion, PackageVersionListingInfo>
             {
                 [version] = Listed(version)
             }),
-            new FixedAvailabilityDetector(packageExists: true),
-            invoker);
+            new FixedAvailabilityDetector(packageExists: true));
+
+        NetSdkPackageUnlistService service = new(planner, invoker);
 
         List<PackageVersionOutcome> outcomes = [];
 

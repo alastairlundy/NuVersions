@@ -42,9 +42,9 @@ await foreach (PackageVersionListingInfo info in versionService.EnumerateAllPack
 }
 ```
 
-### PackageUnlistService
+### HttpPackageUnlistService
 
-This service unlists package versions. It requires an `IPackageVersionService`, an `IPackageAvailabilityDetector`, and an `IHttpClientFactory`.
+This service unlists package versions. It requires an `IPackageUnlistPlanner` and an `IHttpClientFactory`. The planner itself is built from an `IPackageVersionService` and an `IPackageAvailabilityDetector`.
 
 ```csharp
 using NuVersionsLib;
@@ -60,11 +60,11 @@ var services = new ServiceCollection();
 services.AddHttpClient();
 services.AddSingleton<IPackageAvailabilityDetector, PackageAvailabilityDetector>();
 services.AddSingleton<IPackageVersionService, PackageVersionService>();
+services.AddSingleton<IPackageUnlistPlanner, PackageUnlistPlanner>();
 services.AddKeyedSingleton<IPackageUnlistService>("http",
     static (serviceProvider, _) =>
-        new PackageUnlistService(
-            serviceProvider.GetRequiredService<IPackageVersionService>(),
-            serviceProvider.GetRequiredService<IPackageAvailabilityDetector>(),
+        new HttpPackageUnlistService(
+            serviceProvider.GetRequiredService<IPackageUnlistPlanner>(),
             serviceProvider.GetRequiredService<IHttpClientFactory>()));
 var serviceProvider = services.BuildServiceProvider();
 

@@ -33,8 +33,9 @@ namespace NuVersionsLib;
 /// process listings.
 /// </para>
 /// <para>
-/// Every shared run rule (argument validation, package-existence check, listed-state check,
-/// partition, bucket yields, fail-fast rate-limit loop) lives once in <see cref="UnlistRun"/>.
+/// The planner owns the package-existence check, listed-state read, and partition; every shared
+/// run rule (argument validation, bucket yields, fail-fast rate-limit loop) lives once in
+/// <see cref="UnlistRun"/>.
 /// </para>
 /// <para>
 /// Detection confidence: <see cref="PackageVersionStatus.RateLimited"/> is best-effort here,
@@ -55,26 +56,20 @@ namespace NuVersionsLib;
 /// </remarks>
 public partial class NetSdkPackageUnlistService : IPackageUnlistService
 {
-    private readonly IPackageVersionService _packageVersionService;
-    private readonly IPackageAvailabilityDetector _packageAvailabilityDetector;
+    private readonly IPackageUnlistPlanner _planner;
     private readonly IProcessInvoker _processInvoker;
 
     /// <summary>
     /// Creates a service that sends unlist requests through <c>dotnet nuget delete</c>.
     /// </summary>
-    /// <param name="packageVersionService">Service used to enumerate and check package versions.</param>
-    /// <param name="packageAvailabilityDetector">Detector used to verify the package exists on the server.</param>
+    /// <param name="planner">Planner used to check the package and partition versions into an unlist plan.</param>
     /// <param name="processInvoker">Invoker used to run the <c>dotnet nuget delete</c> process for each unlist request.</param>
-    public NetSdkPackageUnlistService(IPackageVersionService packageVersionService,
-        IPackageAvailabilityDetector packageAvailabilityDetector,
-        IProcessInvoker processInvoker)
+    public NetSdkPackageUnlistService(IPackageUnlistPlanner planner, IProcessInvoker processInvoker)
     {
-        ArgumentNullException.ThrowIfNull(packageVersionService);
-        ArgumentNullException.ThrowIfNull(packageAvailabilityDetector);
+        ArgumentNullException.ThrowIfNull(planner);
         ArgumentNullException.ThrowIfNull(processInvoker);
 
-        _packageVersionService = packageVersionService;
-        _packageAvailabilityDetector = packageAvailabilityDetector;
+        _planner = planner;
         _processInvoker = processInvoker;
     }
 
@@ -93,8 +88,7 @@ public partial class NetSdkPackageUnlistService : IPackageUnlistService
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         IAsyncEnumerable<PackageVersionOutcome> results = UnlistRun.ExecuteAsync(nugetApiUrl, nugetApiKey,
-            packageId, UnlistVersionAsync, _packageVersionService,
-            _packageAvailabilityDetector, cancellationToken);
+            packageId, UnlistVersionAsync, _planner, cancellationToken);
 
         await foreach (PackageVersionOutcome outcome in results.ConfigureAwait(false))
         {
@@ -127,8 +121,7 @@ public partial class NetSdkPackageUnlistService : IPackageUnlistService
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         IAsyncEnumerable<PackageVersionOutcome> results = UnlistRun.ExecuteAsync(nugetApiUrl, nugetApiKey,
-            packageId, versions, UnlistVersionAsync, _packageVersionService, _packageAvailabilityDetector,
-            cancellationToken);
+            packageId, versions, UnlistVersionAsync, _planner, cancellationToken);
 
         await foreach (PackageVersionOutcome outcome in results.ConfigureAwait(false))
         {

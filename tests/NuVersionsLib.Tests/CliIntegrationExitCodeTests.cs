@@ -391,20 +391,16 @@ public class CliIntegrationExitCodeTests
         string packageId)
     {
         ServiceCollection services = new();
-        services.AddSingleton<IPackageAvailabilityDetector, PackageAvailabilityDetector>();
-        services.AddSingleton<IPackageVersionService, InterruptedVersionService>();
-        services.AddKeyedSingleton<IPackageUnlistService>("http", static (provider, _) =>
-            new HttpPackageUnlistService(
-                new InterruptedVersionService(),
-                provider.GetRequiredService<IPackageAvailabilityDetector>(),
+
+        PackageUnlistPlanner planner = new(new InterruptedVersionService(),
+            new PackageAvailabilityDetector());
+        services.AddKeyedSingleton<IPackageUnlistService>("http", (_, _) =>
+            new HttpPackageUnlistService(planner,
                 new FakeHttpClientFactory(new FakeScriptedHttpTransportHandler())));
 
         await using ServiceProvider provider = services.BuildServiceProvider();
 
-        UnlistCommand command = new(new ConfigurationBuilder().Build(),
-            provider.GetRequiredService<IPackageVersionService>(),
-            provider.GetRequiredService<IPackageAvailabilityDetector>()
-            , provider)
+        UnlistCommand command = new(new ConfigurationBuilder().Build(), planner, provider)
         {
             PackageId = packageId,
             Versions = ["1.0.0"],
