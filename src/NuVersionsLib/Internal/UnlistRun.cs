@@ -19,9 +19,8 @@
 namespace NuVersionsLib.Internal;
 
 /// <summary>
-/// The shared body of one unlist run: argument validation, the package-existence check, the listed-state
-/// check, the <see cref="UnlistPlanning.Partition"/> bucket outcome yields, and the fail-fast rate-limit
-/// loop with run state local to each invocation.
+/// The shared body of one unlist run: argument validation, plan acquisition from the planner, bucket
+/// outcome yields, and the fail-fast rate-limit loop with run state local to each invocation.
 /// </summary>
 /// <remarks>
 /// Per-version dispatch is passed in as a delegate parameter of the exact shape
@@ -40,8 +39,7 @@ internal static class UnlistRun
     /// <param name="packageId">The identifier of the package to unlist versions for.</param>
     /// <param name="versions">The versions to unlist. May contain duplicates.</param>
     /// <param name="dispatchUnlist">The transport flow that unlists a single version and reports its outcome.</param>
-    /// <param name="packageVersionService">Service used to check package versions' listed state.</param>
-    /// <param name="packageAvailabilityDetector">Detector used to verify the package exists on the server.</param>
+    /// <param name="planner">Planner used to check the package and partition the requested versions.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
     /// <returns>An asynchronous sequence containing one <see cref="PackageVersionOutcome"/> per requested version.</returns>
     /// <remarks>
@@ -61,8 +59,7 @@ internal static class UnlistRun
         string packageId,
         IList<NuGetVersion> versions,
         Func<string, string, NuGetVersion, string, CancellationToken, ValueTask<PackageVersionOutcome>> dispatchUnlist,
-        IPackageVersionService packageVersionService,
-        IPackageAvailabilityDetector packageAvailabilityDetector,
+        IPackageUnlistPlanner planner,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(nugetApiUrl);
@@ -70,20 +67,65 @@ internal static class UnlistRun
         ArgumentException.ThrowIfNullOrEmpty(packageId);
         ArgumentNullException.ThrowIfNull(versions);
         ArgumentNullException.ThrowIfNull(dispatchUnlist);
-        ArgumentNullException.ThrowIfNull(packageVersionService);
-        ArgumentNullException.ThrowIfNull(packageAvailabilityDetector);
+        ArgumentNullException.ThrowIfNull(planner);
 
-        bool doesPackageExist = await packageAvailabilityDetector.CheckPackageExistsAsync(nugetApiUrl, packageId, cancellationToken).ConfigureAwait(false);
+        UnlistPlan plan = await planner.PlanPackageUnlistingAsync(nugetApiUrl, packageId,
+            versions, cancellationToken).ConfigureAwait(false);
 
-        if (!doesPackageExist)
-            throw new ArgumentException(string.Format(Resources.Exceptions_Package_NotFoundOnServer, packageId, nugetApiUrl), nameof(packageId));
+        IAsyncEnumerable<PackageVersionOutcome> results = ExecutePlanAsync(plan, nugetApiUrl,
+            nugetApiKey, packageId, dispatchUnlist, cancellationToken);
 
-        IDictionary<NuGetVersion, PackageVersionListingInfo> listingInfo =
-            await packageVersionService.CheckPackageVersionsListedAsync(nugetApiUrl, packageId,
-                true, versions, cancellationToken).ConfigureAwait(false);
+        await foreach (PackageVersionOutcome outcome in results.ConfigureAwait(false))
+        {
+            yield return outcome;
+        }
+    }
 
-        UnlistPlan plan = UnlistPlanning.Partition(versions, listingInfo);
+    /// <summary>
+    /// Runs the unlist flow for every prerelease version of a package (stable versions with Major == 0
+    /// included), dispatching each to-unlist version through <paramref name="dispatchUnlist"/>.
+    /// </summary>
+    /// <param name="nugetApiUrl">The URL of the NuGet API endpoint serving the package.</param>
+    /// <param name="nugetApiKey">The API key for authenticating with the NuGet service.</param>
+    /// <param name="packageId">The identifier of the package to unlist versions for.</param>
+    /// <param name="dispatchUnlist">The transport flow that unlists a single version and reports its outcome.</param>
+    /// <param name="planner">Planner used to check the package and partition the prerelease versions.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
+    /// <returns>An asynchronous sequence containing one <see cref="PackageVersionOutcome"/> per requested version.</returns>
+    internal static async IAsyncEnumerable<PackageVersionOutcome> ExecuteAsync(
+        string nugetApiUrl,
+        string nugetApiKey,
+        string packageId,
+        Func<string, string, NuGetVersion, string, CancellationToken, ValueTask<PackageVersionOutcome>> dispatchUnlist,
+        IPackageUnlistPlanner planner,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(nugetApiUrl);
+        ArgumentException.ThrowIfNullOrEmpty(nugetApiKey);
+        ArgumentException.ThrowIfNullOrEmpty(packageId);
+        ArgumentNullException.ThrowIfNull(dispatchUnlist);
+        ArgumentNullException.ThrowIfNull(planner);
 
+        UnlistPlan plan = await planner.PlanPackageUnlistingAsync(nugetApiUrl, packageId,
+            cancellationToken).ConfigureAwait(false);
+
+        IAsyncEnumerable<PackageVersionOutcome> results = ExecutePlanAsync(plan, nugetApiUrl,
+            nugetApiKey, packageId, dispatchUnlist, cancellationToken);
+
+        await foreach (PackageVersionOutcome outcome in results.ConfigureAwait(false))
+        {
+            yield return outcome;
+        }
+    }
+
+    private static async IAsyncEnumerable<PackageVersionOutcome> ExecutePlanAsync(
+        UnlistPlan plan,
+        string nugetApiUrl,
+        string nugetApiKey,
+        string packageId,
+        Func<string, string, NuGetVersion, string, CancellationToken, ValueTask<PackageVersionOutcome>> dispatchUnlist,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         foreach (NuGetVersion alreadyUnlistedVersion in plan.AlreadyUnlisted)
         {
             yield return new PackageVersionOutcome(packageId, alreadyUnlistedVersion,
@@ -117,44 +159,6 @@ internal static class UnlistRun
 
             if (outcome.Status == PackageVersionStatus.RateLimited)
                 rateLimitStop = true;
-        }
-    }
-
-    /// <summary>
-    /// Runs the unlist flow for every prerelease version of a package (stable versions with Major == 0
-    /// included), dispatching each to-unlist version through <paramref name="dispatchUnlist"/>.
-    /// </summary>
-    /// <param name="nugetApiUrl">The URL of the NuGet API endpoint serving the package.</param>
-    /// <param name="nugetApiKey">The API key for authenticating with the NuGet service.</param>
-    /// <param name="packageId">The identifier of the package to unlist versions for.</param>
-    /// <param name="dispatchUnlist">The transport flow that unlists a single version and reports its outcome.</param>
-    /// <param name="packageVersionService">Service used to enumerate and check package versions.</param>
-    /// <param name="packageAvailabilityDetector">Detector used to verify the package exists on the server.</param>
-    /// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-    /// <returns>An asynchronous sequence containing one <see cref="PackageVersionOutcome"/> per requested version.</returns>
-    internal static async IAsyncEnumerable<PackageVersionOutcome> ExecuteAsync(
-        string nugetApiUrl,
-        string nugetApiKey,
-        string packageId,
-        Func<string, string, NuGetVersion, string, CancellationToken, ValueTask<PackageVersionOutcome>> dispatchUnlist,
-        IPackageVersionService packageVersionService,
-        IPackageAvailabilityDetector packageAvailabilityDetector,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        List<NuGetVersion> versionsToUnlist = [];
-
-        await foreach (NuGetVersion version in packageVersionService.EnumeratePrereleasePackageVersionsAsync(
-            nugetApiUrl, packageId, cancellationToken).ConfigureAwait(false))
-        {
-            versionsToUnlist.Add(version);
-        }
-
-        IAsyncEnumerable<PackageVersionOutcome> results = ExecuteAsync(nugetApiUrl, nugetApiKey, packageId,
-            versionsToUnlist, dispatchUnlist, packageVersionService, packageAvailabilityDetector, cancellationToken);
-
-        await foreach (PackageVersionOutcome outcome in results.ConfigureAwait(false))
-        {
-            yield return outcome;
         }
     }
 

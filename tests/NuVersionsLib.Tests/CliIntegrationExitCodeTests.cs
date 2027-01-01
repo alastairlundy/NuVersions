@@ -393,10 +393,11 @@ public class CliIntegrationExitCodeTests
         ServiceCollection services = new();
         services.AddSingleton<IPackageAvailabilityDetector, PackageAvailabilityDetector>();
         services.AddSingleton<IPackageVersionService, InterruptedVersionService>();
-        services.AddKeyedSingleton<IPackageUnlistService>("http", static (provider, _) =>
-            new HttpPackageUnlistService(
-                new InterruptedVersionService(),
-                provider.GetRequiredService<IPackageAvailabilityDetector>(),
+
+        PackageUnlistPlanner planner = new(new InterruptedVersionService(),
+            new PackageAvailabilityDetector());
+        services.AddKeyedSingleton<IPackageUnlistService>("http", (_, _) =>
+            new HttpPackageUnlistService(planner,
                 new FakeHttpClientFactory(new FakeScriptedHttpTransportHandler())));
 
         await using ServiceProvider provider = services.BuildServiceProvider();

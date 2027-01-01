@@ -121,9 +121,9 @@ internal static class CliIntegrationHarness
 
     /// <summary>
     /// The registration set from <c>Program.cs</c>: HTTP and SDK unlist backends keyed to the exact
-    /// vocabulary the <c>--backend</c> option accepts, one composing service per key bound to its own
-    /// transport collaborator, and the environment-prefixed configuration the options precedence chain
-    /// reads.
+    /// vocabulary the <c>--backend</c> option accepts, one composing service per key bound to the
+    /// shared planner and its own transport collaborator, and the environment-prefixed configuration
+    /// the options precedence chain reads.
     /// </summary>
     private static void ConfigureProductionServices(IServiceCollection services)
     {
@@ -131,15 +131,14 @@ internal static class CliIntegrationHarness
             .AddSingleton<IPackageAvailabilityDetector, PackageAvailabilityDetector>()
             .AddSingleton<IPackageVersionService, PackageVersionService>()
             .AddSingleton<IPackageDeprecationService, PackageDeprecationService>()
+            .AddSingleton<IPackageUnlistPlanner, PackageUnlistPlanner>()
             .AddKeyedSingleton<IPackageUnlistService>("http", static (serviceProvider, _) =>
                 new HttpPackageUnlistService(
-                    serviceProvider.GetRequiredService<IPackageVersionService>(),
-                    serviceProvider.GetRequiredService<IPackageAvailabilityDetector>(),
+                    serviceProvider.GetRequiredService<IPackageUnlistPlanner>(),
                     serviceProvider.GetRequiredService<IHttpClientFactory>()))
             .AddKeyedSingleton<IPackageUnlistService>("sdk", static (serviceProvider, _) =>
                 new NetSdkPackageUnlistService(
-                    serviceProvider.GetRequiredService<IPackageVersionService>(),
-                    serviceProvider.GetRequiredService<IPackageAvailabilityDetector>(),
+                    serviceProvider.GetRequiredService<IPackageUnlistPlanner>(),
                     serviceProvider.GetRequiredService<IProcessInvoker>()))
             .AddCliInvoke(ServiceLifetime.Singleton);
 
