@@ -39,4 +39,7 @@
     <data name="Exceptions.NuGet.PackageMetadata.DeprecationReadFailed" xml:space="preserve">
         <value>The deprecation metadata read for '{0}' on the server '{1}' failed: {2}</value>
     </data>
+    <data name="Exceptions.UnlistBucket.Unhandled" xml:space="preserve">
+        <value>Unhandled {0} member.</value>
+    </data>
 </root>

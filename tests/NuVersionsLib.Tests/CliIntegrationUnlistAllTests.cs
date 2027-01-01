@@ -70,6 +70,32 @@ public class CliIntegrationUnlistAllTests
         await Assert.That(server.DeleteRequests[0].Path).IsEqualTo($"/publish/{packageId}/0.1.0");
     }
 
+    [Test]
+    public async Task DryRunUnlistAll_ListsPreReleaseAndZeroMajorInOrder_WithoutSendingDeleteRequests()
+    {
+        using MockNuGetV3Server server = MockNuGetV3Server.Start();
+        string packageId = NewPackageId("UnlistAllDryRun");
+        server.AddPackage(packageId,
+            ("0.1.0", true), ("0.2.0", false), ("1.0.0", true), ("2.0.0-beta1", true));
+
+        CommandRun run = await CliIntegrationHarness.RunAsync(
+            "--package-id", packageId,
+            "--server-url", server.ServiceIndexUrl,
+            "--dry-run",
+            "--unlist-all");
+
+        string[] lines = run.StdOut.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+
+        await Assert.That(run.ExitCode).IsEqualTo(ExitCodeHelpers.ExitSuccess);
+        await Assert.That(run.StdErr).IsEmpty();
+        await Assert.That(lines.Length).IsEqualTo(3);
+        await Assert.That(lines[0]).IsEqualTo("Version=0.1.0 Bucket=would-unlist");
+        await Assert.That(lines[1]).IsEqualTo("Version=0.2.0 Bucket=already-unlisted");
+        await Assert.That(lines[2]).IsEqualTo("Version=2.0.0-beta1 Bucket=would-unlist");
+        await Assert.That(run.StdOut.Contains("Version=1.0.0")).IsFalse();
+        await Assert.That(server.DeleteRequests).IsEmpty();
+    }
+
     private static string NewPackageId(string scenario)
         => $"{scenario}.{Guid.NewGuid():N}";
 

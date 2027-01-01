@@ -202,7 +202,7 @@ A `failed` or `rate-limited` outcome also names why the attempt failed. The name
 | `rate-limited`   | `FailureType=rate-limited` | `"failureType":"rate-limited"`    | The server throttled the attempt (HTTP `429`).                                                             |
 | `unknown`        | `FailureType=unknown`      | `"failureType":"unknown"`         | The cause does not classify into any of the other families.                                               |
 
-The attempt's verbatim detail — the HTTP status line plus response body, the child process output (or its exit-code fallback), or an exception message when no response or process output exists — prints in one attributed stderr entry per `failed` or `rate-limited` version. Embedded newlines are preserved:
+The attempt's verbatim detail prints in one attributed stderr entry per `failed` or `rate-limited` version. The detail is the HTTP status line plus response body, the child process output (or its exit-code fallback), or an exception message when no response or process output exists. Embedded newlines are preserved:
 
 ```text
 Failure detail for package 'MyPackage' version 1.0.0-alpha.1: HTTP 401 Unauthorized

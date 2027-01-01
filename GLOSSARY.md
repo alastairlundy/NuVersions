@@ -81,12 +81,3 @@ tool-owned and never replaces or determines the version's status.
 
 A run that resolves and prints the unlist plan without sending any unlist
 request; exits non-zero when any requested version is not on the server.
-
-## Failure type
-
-A failure type is the tool-owned closed word naming why one version's
-unlist attempt failed, the analogue of a deprecation reason. NuVersions
-defines the vocabulary: `auth-failed`, `server-error`, `unavailable`,
-`rate-limited`, `unknown`; unclassifiable causes report `unknown`. A
-verbatim detail may accompany the type; the type is never a server word or
-a status word.

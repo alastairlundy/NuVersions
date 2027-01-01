@@ -138,12 +138,14 @@ internal static class UnlistRun
                 PackageVersionStatus.NotOnServer, FailureType: null, Detail: null);
         }
 
-        if (plan.ToUnlist.Count == 0)
+        IReadOnlyList<NuGetVersion> toUnlist = plan.ToUnlist;
+
+        if (toUnlist.Count == 0)
             yield break;
 
         bool rateLimitStop = false;
 
-        foreach (NuGetVersion version in plan.ToUnlist)
+        foreach (NuGetVersion version in toUnlist)
         {
             if (rateLimitStop)
             {
