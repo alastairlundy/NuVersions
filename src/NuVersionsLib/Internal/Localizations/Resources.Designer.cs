@@ -105,7 +105,7 @@ namespace NuVersionsLib.Internal.Localizations {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Package &apos;{0}&apos; does not exist on Nuget Server &apos;{1}&apos;..
+        ///   Looks up a localized string similar to Package &apos;{0}&apos; does not exist on NuGet server &apos;{1}&apos;..
         /// </summary>
         internal static string Exceptions_Package_NotFoundOnServer {
             get {

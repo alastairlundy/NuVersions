@@ -16,15 +16,25 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-namespace NuVersionsLib.Internal;
+namespace NuVersionsLib.Models;
 
 /// <summary>
-/// The requested versions of a package, bucketed by the listing state they were found in on the server.
+/// The unlisting outcome a requested version is assigned to in an unlist plan.
 /// </summary>
-/// <param name="ToUnlist">Versions that exist, are listed, and therefore need an unlist request.</param>
-/// <param name="AlreadyUnlisted">Versions that exist on the server but are already unlisted.</param>
-/// <param name="NotOnServer">Versions the server does not know about at all.</param>
-internal sealed record UnlistPlan(
-    IReadOnlyList<NuGetVersion> ToUnlist,
-    IReadOnlyList<NuGetVersion> AlreadyUnlisted,
-    IReadOnlyList<NuGetVersion> NotOnServer);
+public enum UnlistBucket
+{
+    /// <summary>
+    /// The version exists and is listed, so it needs an unlist request.
+    /// </summary>
+    ToUnlist,
+
+    /// <summary>
+    /// The version exists on the server but is already unlisted.
+    /// </summary>
+    AlreadyUnlisted,
+
+    /// <summary>
+    /// The server does not know about the version.
+    /// </summary>
+    NotOnServer
+}
