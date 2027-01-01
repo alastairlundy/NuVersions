@@ -111,20 +111,12 @@ internal static class UnlistCommandHarness
         IDictionary<NuGetVersion, PackageVersionListingInfo>? listingInfo = null,
         bool packageExists = true)
     {
-        ServiceCollection services = new();
-        services.AddSingleton<IPackageAvailabilityDetector>(new FixedAvailabilityDetector(packageExists));
-        services.AddSingleton<IPackageVersionService>(new ScriptedVersionService(
-            listingInfo ?? new Dictionary<NuGetVersion, PackageVersionListingInfo>()));
-        // RunAsync resolves the keyed unlist service before it branches into the dry-run path,
-        // so even a dry run needs an "http" registration to exist.
-        services.AddKeyedSingleton<IPackageUnlistService, UnusedUnlistService>("http");
+        PackageUnlistPlanner planner = new(
+            new ScriptedVersionService(listingInfo ?? new Dictionary<NuGetVersion, PackageVersionListingInfo>()),
+            new FixedAvailabilityDetector(packageExists));
+        IServiceProvider provider = new ServiceCollection().BuildServiceProvider();
 
-        IServiceProvider provider = services.BuildServiceProvider();
-
-        UnlistCommand command = new(new ConfigurationBuilder().Build(),
-            provider.GetRequiredService<IPackageVersionService>(),
-            provider.GetRequiredService<IPackageAvailabilityDetector>(),
-            provider)
+        UnlistCommand command = new(new ConfigurationBuilder().Build(), planner, provider)
         {
             PackageId = packageId,
             Versions = versions,
@@ -199,21 +191,4 @@ internal sealed class ScriptedVersionService(
     public IAsyncEnumerable<PackageVersionListingInfo> EnumerateAllPackageVersionsAsync(string nugetApiUrl,
         string packageId, CancellationToken cancellationToken)
         => throw new NotSupportedException("ScriptedVersionService does not script enumeration.");
-}
-
-/// <summary>
-/// An unlisting service that must never be invoked: the dry-run path resolves it from the container
-/// but performs no dispatch, so any call is a contract violation.
-/// </summary>
-internal sealed class UnusedUnlistService : IPackageUnlistService
-{
-    public IAsyncEnumerable<PackageVersionOutcome> RequestPackageUnlistingAsync(string nugetApiUrl,
-        string nugetApiKey, string packageName,
-        CancellationToken cancellationToken = default)
-        => throw new InvalidOperationException("A dry run must not dispatch unlisting requests.");
-
-    public IAsyncEnumerable<PackageVersionOutcome> RequestPackageUnlistingAsync(string nugetApiUrl,
-        string nugetApiKey, string packageName, IList<NuGetVersion> versions,
-        CancellationToken cancellationToken)
-        => throw new InvalidOperationException("A dry run must not dispatch unlisting requests.");
 }

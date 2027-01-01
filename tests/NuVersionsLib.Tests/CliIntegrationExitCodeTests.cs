@@ -391,8 +391,6 @@ public class CliIntegrationExitCodeTests
         string packageId)
     {
         ServiceCollection services = new();
-        services.AddSingleton<IPackageAvailabilityDetector, PackageAvailabilityDetector>();
-        services.AddSingleton<IPackageVersionService, InterruptedVersionService>();
 
         PackageUnlistPlanner planner = new(new InterruptedVersionService(),
             new PackageAvailabilityDetector());
@@ -402,10 +400,7 @@ public class CliIntegrationExitCodeTests
 
         await using ServiceProvider provider = services.BuildServiceProvider();
 
-        UnlistCommand command = new(new ConfigurationBuilder().Build(),
-            provider.GetRequiredService<IPackageVersionService>(),
-            provider.GetRequiredService<IPackageAvailabilityDetector>()
-            , provider)
+        UnlistCommand command = new(new ConfigurationBuilder().Build(), planner, provider)
         {
             PackageId = packageId,
             Versions = ["1.0.0"],

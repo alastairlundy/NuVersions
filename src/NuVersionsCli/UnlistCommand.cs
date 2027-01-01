@@ -21,7 +21,6 @@ using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using NuGet.Versioning;
 using NuVersionsCli.Helpers;
-using NuVersionsLib.Detectors.Abstractions;
 // ReSharper disable ArgumentsStyleOther
 
 // ReSharper disable RedundantDefaultMemberInitializer
@@ -49,20 +48,17 @@ namespace NuVersionsCli;
 public class UnlistCommand
 {
     private readonly IConfiguration _configuration;
-    private readonly IPackageVersionService _packageVersionService;
-    private readonly IPackageAvailabilityDetector _packageAvailabilityDetector;
+    private readonly IPackageUnlistPlanner _planner;
     private readonly IServiceProvider _serviceProvider;
     private readonly string? _apiKeyGeneric;
     private readonly string? _serverUrlGeneric;
 
     public UnlistCommand(IConfiguration configuration,
-        IPackageVersionService packageVersionService,
-        IPackageAvailabilityDetector  packageAvailabilityDetector,
+        IPackageUnlistPlanner planner,
         IServiceProvider serviceProvider)
     {
         _configuration = configuration;
-        _packageVersionService = packageVersionService;
-        _packageAvailabilityDetector = packageAvailabilityDetector;
+        _planner = planner;
         _serviceProvider = serviceProvider;
 
         // Prefetched as plain values so the command body holds no environment-variable lookups; the
@@ -153,13 +149,10 @@ public class UnlistCommand
 
         try
         {
-            // Resolving the keyed service here proves the composition-root wiring before any
-            // work starts, for dry runs and real runs alike.
-            IPackageUnlistService unlistService = GetUnlistService(options.Backend);
-
             return options.DryRun
                 ? await RunDryRunAsync(options, cancellationSource.Token).ConfigureAwait(true)
-                : await RunUnlistAsync(options, unlistService, Verbose, cancellationSource.Token).ConfigureAwait(true);
+                : await RunUnlistAsync(options, GetUnlistService(options.Backend), Verbose, cancellationSource.Token)
+                    .ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -168,7 +161,7 @@ public class UnlistCommand
         }
         catch (Exception exception) when (ExitCodeHelpers.TryFromException(exception, out int exitCode))
         {
-            // Package-not-found-on-server (thrown by the composing services) and invalid version
+            // Package-not-found-on-server (thrown by the planner) and invalid version
             // strings under strict parsing are usage errors; a NuGet.Protocol failure or an
             // unavailable resource is a feed-side problem. Both report the message on stderr.
             await Console.Error.WriteLineAsync(exception.Message).ConfigureAwait(true);
@@ -275,97 +268,53 @@ public class UnlistCommand
     }
 
     /// <summary>
-    /// Resolves and prints the unlist plan without sending any unlist request, then exits bucket-aware:
-    /// 0 only when every requested version exists on the server, 1 when any is absent, 2 when the
-    /// package itself does not exist. Dry runs never emit 3 or 4.
+    /// Builds the unlist plan through the planner and prints it in requested order without sending
+    /// an unlist request. Exits 0 when every requested version exists on the server, 1 when any is
+    /// absent, and 2 when the planner rejects the package or its versions. Dry runs never emit 3 or 4.
     /// </summary>
     private async Task<int> RunDryRunAsync(UnlistOptions options, CancellationToken cancellationToken)
     {
-        bool packageExists = await _packageAvailabilityDetector.CheckPackageExistsAsync(options.ServerUrl,
-            options.PackageId, cancellationToken).ConfigureAwait(true);
+        UnlistPlan plan;
 
-        if (!packageExists)
+        if (options.UnlistAllVersions)
         {
-            await Console.Error.WriteLineAsync(
-                    $"Package '{options.PackageId}' does not exist on NuGet server '{options.ServerUrl}'.")
+            plan = await _planner.PlanPackageUnlistingAsync(options.ServerUrl, options.PackageId, cancellationToken)
                 .ConfigureAwait(true);
-            return ExitCodeHelpers.ExitUsage;
         }
-
-        IList<NuGetVersion> requestedVersions = options.UnlistAllVersions
-            ? await ReadPrereleaseVersionsAsync(options, cancellationToken).ConfigureAwait(true)
-            : ParseVersions([.. options.Versions], options.UseStrictParsing);
-
-        IDictionary<NuGetVersion, PackageVersionListingInfo> listingInfo =
-            await _packageVersionService.CheckPackageVersionsListedAsync(options.ServerUrl,
-                options.PackageId, includePreReleaseVersions: true, requestedVersions, cancellationToken).ConfigureAwait(true);
-
-        List<DryRunPlanLine> plan = [];
-
-        foreach (NuGetVersion version in requestedVersions.Distinct())
+        else
         {
-            var bucket = GetDryRunBucket(listingInfo, version);
+            IList<NuGetVersion> requestedVersions =
+                ParseVersions([.. options.Versions], options.UseStrictParsing);
 
-            plan.Add(new DryRunPlanLine(version, bucket));
+            plan = await _planner.PlanPackageUnlistingAsync(options.ServerUrl, options.PackageId,
+                requestedVersions, cancellationToken).ConfigureAwait(true);
         }
 
         if (IsJsonOutput(options))
         {
-            foreach (DryRunPlanLine line in plan)
+            foreach (UnlistPlanEntry entry in plan.Entries)
             {
                 // A dry run never dispatches an attempt, so its line carries the same five-key
                 // set as every other unlist line with the failure pair explicitly null.
-                await Console.Out.WriteLineAsync(NdjsonHelpers.ToPackageVersionLine(options.PackageId, line.Version,
-                    ToBucketStatus(line.Bucket).ToKebabCase(), failureType: null, failureMessage: null)).ConfigureAwait(true);
+                await Console.Out.WriteLineAsync(NdjsonHelpers.ToPackageVersionLine(options.PackageId, entry.Version,
+                        DryRunRenderHelpers.ToBucketStatus(entry.Bucket).ToKebabCase(), failureType: null,
+                        failureMessage: null))
+                    .ConfigureAwait(true);
             }
         }
         else
         {
-            foreach (DryRunPlanLine line in plan)
+            foreach (UnlistPlanEntry entry in plan.Entries)
             {
                 await Console.Out.WriteLineAsync(
-                    $"Version={line.Version.ToNormalizedString()} Bucket={DescribeBucket(line.Bucket)}").ConfigureAwait(true);
+                        $"Version={entry.Version.ToNormalizedString()} Bucket={DryRunRenderHelpers.DescribeBucket(entry.Bucket)}")
+                    .ConfigureAwait(true);
             }
         }
 
-        return plan.Exists(line => line.Bucket == DryRunBucket.NotOnServer) ?
-            ExitCodeHelpers.ExitFailure : ExitCodeHelpers.ExitSuccess;
-    }
-
-    /// <summary>
-    /// Collects every prerelease version the package service enumerates for the package.
-    /// </summary>
-    private async Task<List<NuGetVersion>> ReadPrereleaseVersionsAsync(UnlistOptions options,
-        CancellationToken cancellationToken)
-    {
-        List<NuGetVersion> versions = [];
-
-        await foreach (NuGetVersion version in _packageVersionService.EnumeratePrereleasePackageVersionsAsync(
-            options.ServerUrl, options.PackageId, cancellationToken).ConfigureAwait(true))
-        {
-            versions.Add(version);
-        }
-
-        return versions;
-    }
-
-    private static DryRunBucket GetDryRunBucket(IDictionary<NuGetVersion, PackageVersionListingInfo> listingInfo, NuGetVersion version)
-    {
-        // The same partition rule the composing services apply, resolved from read-only listing
-        // metadata: absent from the server, present but unlisted, or listed and to be unlisted.
-        DryRunBucket bucket;
-
-        if (!listingInfo.TryGetValue(version, out PackageVersionListingInfo? listing)
-            || !listing.PackageVersionExists)
-        {
-            bucket = DryRunBucket.NotOnServer;
-        }
-        else
-        {
-            bucket = listing.IsListed ? DryRunBucket.WouldUnlist : DryRunBucket.AlreadyUnlisted;
-        }
-
-        return bucket;
+        return plan.Entries.Any(entry => entry.Bucket == UnlistBucket.NotOnServer)
+            ? ExitCodeHelpers.ExitFailure
+            : ExitCodeHelpers.ExitSuccess;
     }
 
     /// <summary>
@@ -446,28 +395,6 @@ public class UnlistCommand
 
     private static bool IsJsonOutput(UnlistOptions options) =>
         OutputModeHelpers.IsJson(options.OutputMode);
-
-    private static string DescribeBucket(DryRunBucket bucket) => bucket switch
-    {
-        DryRunBucket.WouldUnlist => "would-unlist",
-        DryRunBucket.AlreadyUnlisted => "already-unlisted",
-        DryRunBucket.NotOnServer => "not-on-server",
-        _ => throw new ArgumentOutOfRangeException(nameof(bucket), bucket,
-            string.Format(Resources.Exceptions_DryRunBuckets_Unhandled, nameof(DryRunBucket)))
-    };
-
-    /// <summary>
-    /// The JSON rendering of a bucket uses only the closed status vocabulary: a version a dry run
-    /// would unlist is an unlist attempt that was never made.
-    /// </summary>
-    private static PackageVersionStatus ToBucketStatus(DryRunBucket bucket) => bucket switch
-    {
-        DryRunBucket.WouldUnlist => PackageVersionStatus.NotAttempted,
-        DryRunBucket.AlreadyUnlisted => PackageVersionStatus.AlreadyUnlisted,
-        DryRunBucket.NotOnServer => PackageVersionStatus.NotOnServer,
-        _ => throw new ArgumentOutOfRangeException(nameof(bucket), bucket,
-            string.Format(Resources.Exceptions_BucketStatus_Unhandled, nameof(DryRunBucket)))
-    };
 
     internal static IList<NuGetVersion> ParseVersions(string[] versions, bool throwOnError)
     {
