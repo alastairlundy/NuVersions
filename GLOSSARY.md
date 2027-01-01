@@ -22,9 +22,17 @@ each implementation's unlist mechanism.
 
 ## Unlist plan
 
-The three buckets unlist planning partitions requested versions into:
-*to unlist* (exists and is listed), *already unlisted* (exists but
-unlisted), *not on server* (absent from the server's metadata).
+The ordered entries (`UnlistPlanEntry`) unlist planning produces for requested
+versions, each pairing a version with an `UnlistBucket`: *to unlist* (exists and
+is listed), *already unlisted* (exists but unlisted), or *not on server* (absent
+from the server's metadata). Entries stay in requested order; each bucket is a
+projection over those entries.
+
+## Unlist bucket
+
+One of the three outcomes unlist planning assigns to a requested version:
+`ToUnlist` (exists and is listed), `AlreadyUnlisted` (exists but unlisted), or
+`NotOnServer` (absent from the server's metadata).
 
 ## Deprecation metadata
 
